@@ -224,19 +224,30 @@ export function handleStatusEvent(ctx: GatewayEventContext): boolean {
       .replace(/^[^\p{L}\p{N}]+/u, '')
 
     if (text && sessionId) {
+      // Stable id + dedupe: the event can be delivered again (a session re-attach replays it), and
+      // the row is a real transcript message, so a `Date.now()` id appended a second copy of the
+      // same patch notice. Keyed on the occurrence, one patch = one row.
+      const id = `review-summary-${occurredAt}-${text.length}`
+
       flushQueuedDeltas(sessionId)
-      updateSessionState(sessionId, state => ({
-        ...state,
-        messages: [
-          ...state.messages,
-          {
-            id: `review-summary-${Date.now()}`,
-            role: 'system',
-            parts: [textPart(`review:${text}`, occurredAt)],
-            timestamp: occurredAt
-          }
-        ]
-      }))
+      updateSessionState(sessionId, state => {
+        if (state.messages.some(message => message.id === id)) {
+          return state
+        }
+
+        return {
+          ...state,
+          messages: [
+            ...state.messages,
+            {
+              id,
+              role: 'system',
+              parts: [textPart(`review:${text}`, occurredAt)],
+              timestamp: occurredAt
+            }
+          ]
+        }
+      })
     }
 
     return true
