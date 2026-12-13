@@ -1317,9 +1317,12 @@ def _run_review_fork(
         ),
     )
     with suppress(Exception):
-        from tools.skill_manager_guards import _reset_background_review_read_marks
+        from tools.skill_manager_guards import _reset_review_write_marks
 
-        _reset_background_review_read_marks()
+        # Fresh read marks AND a fresh one-write-per-skill scope for this pass. The curator
+        # consolidation pass (agent/curator.py) keeps only the read marks: it legitimately writes
+        # many skills in one run and must not be capped by this.
+        _reset_review_write_marks()
     try:
         if review_run is None or review_run.begin_request(st.review_agent):
             # Routed -> digest (cache cold anyway); same model -> full snapshot (warm cache reads).
