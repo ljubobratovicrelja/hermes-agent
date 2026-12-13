@@ -21,17 +21,17 @@ def _bare_agent():
 def test_no_focus_prompt_is_byte_identical():
     agent = _bare_agent()
     _target, prompt = spawn_background_review_thread(
-        agent, [], review_memory=True, review_skills=True
+        agent, [], review_memory=True, review_skills=True, task_cfg={}
     )
     assert prompt == _COMBINED_REVIEW_PROMPT
 
     _target, prompt = spawn_background_review_thread(
-        agent, [], review_memory=True, review_skills=True, focus=None
+        agent, [], review_memory=True, review_skills=True, focus=None, task_cfg={}
     )
     assert prompt == _COMBINED_REVIEW_PROMPT
 
     _target, prompt = spawn_background_review_thread(
-        agent, [], review_memory=True, review_skills=True, focus="   "
+        agent, [], review_memory=True, review_skills=True, focus="   ", task_cfg={}
     )
     assert prompt == _COMBINED_REVIEW_PROMPT
 
@@ -40,7 +40,7 @@ def test_focus_is_appended_to_prompt():
     agent = _bare_agent()
     _target, prompt = spawn_background_review_thread(
         agent, [], review_memory=True, review_skills=True,
-        focus="save the deploy workflow as a skill",
+        focus="save the deploy workflow as a skill", task_cfg={},
     )
     assert prompt.startswith(_COMBINED_REVIEW_PROMPT)
     assert "save the deploy workflow as a skill" in prompt
@@ -50,6 +50,7 @@ def test_focus_works_with_memory_only_prompt():
     agent = _bare_agent()
     _target, prompt = spawn_background_review_thread(
         agent, [], review_memory=True, review_skills=False, focus="remember my timezone",
+        task_cfg={},
     )
     assert prompt.startswith(_MEMORY_REVIEW_PROMPT)
     assert "remember my timezone" in prompt
