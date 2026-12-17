@@ -29,6 +29,29 @@ def test_path_and_bare_name_resolve_to_one_record():
     assert _review_single_write_guard("memory-store-hygiene", "patch") is not None
 
 
+def test_trailing_slash_spelling_resolves_to_one_record():
+    _reset_review_write_marks()
+    note_review_skill_write("memory-store-hygiene/", "patch")
+    assert _review_single_write_guard("memory-store-hygiene", "patch") is not None
+
+
+def test_batch_validation_refuses_a_repeat_before_applying():
+    """A second write to one skill inside one batch is refused at validation, not mid-apply."""
+    from tools import skill_manager_guards as guards
+    from tools.skill_manager_batch import _validate_batch_ops
+
+    _reset_review_write_marks()
+    try:
+        names, err = _validate_batch_ops(
+            [{"action": "patch", "name": "memory-store-hygiene", "old_string": "a", "new_string": "b"},
+             {"action": "patch", "name": "memory-store-hygiene", "old_string": "b", "new_string": "c"}],
+            default_name=None, tool_error=lambda m, success=False: m)
+    finally:
+        guards._review_written_skills.set(None)
+        guards._reset_background_review_read_marks()
+    assert names is None and "already wrote to it" in err
+
+
 def test_a_different_skill_is_allowed():
     _reset_review_write_marks()
     note_review_skill_write("skill-authoring", "patch")
@@ -71,3 +94,12 @@ def test_preflight_carries_the_guard():
     note_review_skill_write("memory-store-hygiene", "patch")
     refusal = _background_review_preflight("patch", "memory-store-hygiene")
     assert refusal and "already wrote to it" in refusal["error"]
+
+
+def test_curator_read_reset_leaves_the_single_write_guard_inert():
+    """The curator consolidation pass writes many skills in one run; its reset must NOT arm the guard."""
+    from tools import skill_manager_guards as guards
+
+    guards._review_written_skills.set(None)
+    guards._reset_background_review_read_marks()
+    assert guards._review_written_skills.get() is None

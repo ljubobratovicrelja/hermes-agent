@@ -90,7 +90,12 @@ def _skill_guard_key(name: Optional[str]) -> str:
 
 
 def _reset_review_write_marks() -> None:
-    """Start the one-write-per-skill scope for this review pass, and drop the read marks."""
+    """Start the one-write-per-skill scope for this review pass, and drop the read marks.
+
+    Called ONLY by the background-review fork. The curator consolidation pass keeps the shared
+    read-only reset (``_reset_background_review_read_marks``): it legitimately writes many skills
+    in one run and must not be capped by this guard.
+    """
     _background_review_read_paths.set(_BackgroundReviewReadMarks())
     _review_written_skills.set({})
 
@@ -104,15 +109,20 @@ def note_review_skill_write(name: Optional[str], action: str) -> None:
     marks.setdefault(key, action)
 
 
-def _review_single_write_guard(name: Optional[str], action: str) -> Optional[dict[str, Any]]:
+def _review_single_write_guard(name: Optional[str], action: str,
+                               earlier: Optional[Dict[str, str]] = None) -> Optional[dict[str, Any]]:
     """Refuse a second write to the same skill inside one review pass.
 
     One write per skill per pass is the discipline the skills review prompt asks for and cannot
     enforce: a pass that wants a second edit reports it in the summary, and the next session applies
     it. Exemptions: ``create`` never refuses (a name collision is the create guard's problem), and a
     ``write_file`` immediately after that same skill's ``create`` is scaffolding, not a second edit.
+
+    ``earlier`` lets the batch validator apply the guard against the ops already queued in the same
+    batch, before anything is applied (otherwise the repeat would fail mid-apply and roll the whole
+    batch back).
     """
-    marks = _review_written_skills.get()
+    marks = _review_written_skills.get() if earlier is None else earlier
     key = _skill_guard_key(name)
     if marks is None or not key or action == "create":
         return None
@@ -306,8 +316,7 @@ def _locked_guard(name: str, action: str) -> Optional[dict[str, Any]]:
 
 def _background_review_preflight(action: str, name: str) -> Optional[dict[str, Any]]:
     """Guards that run on the bare action/name before any handler, for the single-op AND the
-    batch path: the content lock (every mutating action), the one-write-per-pass rule, and the
-    ownership delete guard."""
+    batch path: the content lock (every mutating action) and the ownership delete guard."""
     if (locked := _locked_guard(name, action)) is not None:
         return locked
     if (repeat := _review_single_write_guard(name, action)) is not None:

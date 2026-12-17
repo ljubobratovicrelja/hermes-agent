@@ -14,7 +14,7 @@ import time
 import pytest
 from unittest.mock import patch
 
-from tools.process_registry import (
+from terminal_backends.process_registry import (
     ProcessRegistry,
     ProcessSession,
 )
@@ -101,7 +101,7 @@ class TestCompletionQueue:
         assert completion["output_cut"] == 3000
 
     def test_completion_output_is_sized_per_process(self, registry):
-        """A spawner whose output IS the payload (a bot DM's reply, tools/bot_mode_dm.py) asks for a
+        """A spawner whose output IS the payload (a bot DM's reply, bots/dm_delivery.py) asks for a
         larger completion; the tail cap stays the default for everything else, and a completion
         that carries the whole output declares no cut."""
         s = _make_session(notify_on_complete=True, output="x" * 5000)
@@ -163,7 +163,7 @@ class TestCompletionQueue:
 
 class TestCheckpointNotify:
     def test_checkpoint_includes_notify(self, registry, tmp_path):
-        with patch("tools.process_registry._checkpoint_path", return_value=tmp_path / "procs.json"):
+        with patch("terminal_backends.process_registry._checkpoint_path", return_value=tmp_path / "procs.json"):
             s = _make_session(notify_on_complete=True)
             registry._running[s.id] = s
             registry._write_checkpoint()
@@ -181,7 +181,7 @@ class TestCheckpointNotify:
             "pid": os.getpid(),
             "task_id": "t1",
         }]))
-        with patch("tools.process_registry._checkpoint_path", return_value=checkpoint):
+        with patch("terminal_backends.process_registry._checkpoint_path", return_value=checkpoint):
             recovered = registry.recover_from_checkpoint()
             assert recovered == 1
             s = registry.get("proc_live")
@@ -197,7 +197,7 @@ class TestTerminalSchema:
 
     def test_cut_completion_says_so_and_points_at_the_log(self):
         """The rendered notice names the cut and the process log; a whole output renders as before."""
-        from tools.process_registry_notifications import format_process_notification
+        from agent.completion_notices.rendering import format_process_notification
         base = {"type": "completion", "session_id": "proc_abc", "command": "hermes peer dm mini",
                 "exit_code": 0, "output": "Reply from mini:\ntail"}
         cut = format_process_notification({**base, "output_cut": 3000})
@@ -241,23 +241,25 @@ class TestCompletionConsumed:
 
 
     def test_poll_observed_does_not_suppress_gateway_watcher(self, registry):
-        """The gateway/tui watcher gate (is_completion_consumed) must stay False
-        after a read-only poll, so the autonomous delivery turn still fires
-        even though the CLI drain was deduped (#10156)."""
+        """A read-only poll surfaces the completion to the gateway watcher too: the watcher gate
+        (is_completion_surfaced) turns True so no duplicate wake turn fires (#10156), while
+        is_completion_consumed stays False."""
         s = _make_session(sid="proc_gw", notify_on_complete=True, output="done")
         s.exited = True
         s.exit_code = 0
         registry._finished[s.id] = s
 
         registry.poll("proc_gw")
-        # The gateway watcher gate is untouched, so it still delivers.
+        # The gateway watcher gate follows the poll: surfaced, so no duplicate wake turn fires.
         assert not registry.is_completion_consumed("proc_gw")
+        assert registry.is_completion_surfaced("proc_gw")
 
 
     def test_short_id_poll_dedupes_cli_completion_without_consuming_gateway_turn(self, registry):
         """#94455: a short process ID should not duplicate the CLI completion turn.
 
-        Gateway/TUI watchers still deliver after read-only polls (#10156).
+        A read-only poll surfaces the completion (is_completion_surfaced), so the gateway/TUI
+        watcher does not wake a duplicate turn either (#10156).
         """
         s = _make_session(sid="proc_a1b2c3d4", notify_on_complete=True, output="done")
         s.exited = True
@@ -270,6 +272,7 @@ class TestCompletionConsumed:
         result = registry.poll("a1b2")
         assert result["status"] == "exited" and result["session_id"] == s.id
         assert not registry.is_completion_consumed(s.id)  # only CLI is deduped
+        assert registry.is_completion_surfaced(s.id)
         assert registry.drain_notifications() == []
 
 
@@ -343,7 +346,7 @@ def _silent_bg_harness(monkeypatch, tmp_path):
     """Common test fixture: patch enough of terminal_tool to spawn a fake
     background process and capture the JSON result the agent sees."""
     import tools.terminal_tool as terminal_tool_module
-    from tools import process_registry as process_registry_module
+    from terminal_backends import process_registry as process_registry_module
     from types import SimpleNamespace
 
     config = _silent_bg_base_config(tmp_path)
@@ -354,6 +357,7 @@ def _silent_bg_harness(monkeypatch, tmp_path):
             id="proc_silent_test",
             pid=4242,
             notify_on_complete=False,
+            _finish_claimed=False,
             watcher_platform="",
             watcher_chat_id="",
             watcher_user_id="",
@@ -389,7 +393,7 @@ def test_background_without_notify_emits_silent_process_hint(monkeypatch, tmp_pa
 
     assert result["session_id"] == "proc_silent_test"
     hint = result.get("hint", "")
-    from tools.process_registry import PROCESS_SCHEMA
+    from tools.process_manage_tool import PROCESS_SCHEMA
     assert f"{PROCESS_SCHEMA['name']}(action=" in hint
     assert hint, "Silent background process must include a hint field"
     assert "notify_on_complete" in hint, (

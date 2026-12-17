@@ -41,6 +41,16 @@ def test_at_path_reads_a_file(tmp_path):
     assert prompt == "PROMPT FROM FILE"
 
 
+def test_at_path_expands_home(monkeypatch, tmp_path):
+    (tmp_path / "prompt.md").write_text("HOME PROMPT\n", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    _t, prompt = spawn_background_review_thread(
+        _bare_agent(), [], review_memory=False, review_skills=True,
+        task_cfg={"prompts": {"skill": "@~/prompt.md"}},
+    )
+    assert prompt == "HOME PROMPT"
+
+
 def test_missing_file_falls_back_to_the_constant(tmp_path):
     _t, prompt = spawn_background_review_thread(
         _bare_agent(), [], review_memory=False, review_skills=True,
@@ -55,6 +65,16 @@ def test_blank_value_falls_back_to_the_constant():
         task_cfg={"prompts": {"skill": "   "}},
     )
     assert prompt == _SKILL_REVIEW_PROMPT
+
+
+def test_memory_key_is_honoured_on_the_skip_skills_prompt():
+    """The second prompt site (plugin vetoes skill review) reads the ``memory`` key."""
+    from agent.background_review import _read_prompt_override
+
+    assert _read_prompt_override(
+        _bare_agent(), "_MEMORY_REVIEW_PROMPT", {"prompts": {"memory": "MEMORY CUSTOM"}},
+    ) == "MEMORY CUSTOM"
+    assert _read_prompt_override(_bare_agent(), "_MEMORY_REVIEW_PROMPT", {}) is None
 
 
 def test_combined_scope_uses_the_combined_key():
