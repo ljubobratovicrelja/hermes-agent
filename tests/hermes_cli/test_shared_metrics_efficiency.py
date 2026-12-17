@@ -277,3 +277,27 @@ def test_v3_schema_accepts_exactly_the_contract_values():
             if "enum" in spec:
                 assert set(spec["enum"]) == set(expected[field_name]), (metric, field_name)
         assert set(dims) == set(expected) | ({"model", "provider"} & set(dims)), metric
+
+
+def test_prompt_rebuild_ignores_the_provider_alias_but_names_a_real_route_change(monkeypatch):
+    """#141035: 'custom' and its configured name are one route; another route is a switch.
+
+    A stored row carrying the collapsed wire id cannot name a route, so it is accepted by any
+    custom-wire agent; a row that names ANOTHER configured route is a switch.
+    """
+    causes = []
+    monkeypatch.setattr(eff, "record_cache_break", lambda agent, cause: causes.append(cause))
+    stored = "You are Hermes.\nModel: model-a\nProvider: qwen-next\n"
+    rebuilt = stored + "Host: x\n"
+
+    same_route = SimpleNamespace(provider="custom", requested_provider="qwen-next", model="model-a")
+    eff.record_prompt_rebuild(same_route, stored, "stale_runtime", rebuilt)
+    other_route = SimpleNamespace(provider="custom", requested_provider="strata-mint", model="model-a")
+    eff.record_prompt_rebuild(other_route, stored, "stale_runtime", rebuilt)
+    cloud = SimpleNamespace(provider="openrouter", requested_provider="openrouter", model="model-a")
+    eff.record_prompt_rebuild(cloud, stored, "stale_runtime", rebuilt)
+    collapsed_row = "You are Hermes.\nModel: model-a\nProvider: custom\n"
+    eff.record_prompt_rebuild(same_route, collapsed_row, "stale_runtime", collapsed_row + "Host: x\n")
+
+    assert causes == ["system_prompt_rebuild", "model_switch", "model_switch",
+                      "system_prompt_rebuild"]

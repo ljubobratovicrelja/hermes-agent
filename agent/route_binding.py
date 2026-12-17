@@ -215,7 +215,8 @@ def reinstall_runtime_snapshot(agent: Any, rt: dict[str, Any]) -> None:
     _reset_stale_streak(agent)
     # Undo the identity rewrite so the prompt is byte-identical to the stored copy again
     # (prefix cache match).
-    rewrite_prompt_model_identity(agent, rt["model"], rt["provider"])
+    from agent.surface_switch import runtime_provider_label
+    rewrite_prompt_model_identity(agent, rt["model"], runtime_provider_label(agent))
 
 
 def reinstall_primary_runtime(
