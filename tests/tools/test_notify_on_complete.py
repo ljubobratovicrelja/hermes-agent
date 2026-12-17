@@ -241,23 +241,25 @@ class TestCompletionConsumed:
 
 
     def test_poll_observed_does_not_suppress_gateway_watcher(self, registry):
-        """The gateway/tui watcher gate (is_completion_consumed) must stay False
-        after a read-only poll, so the autonomous delivery turn still fires
-        even though the CLI drain was deduped (#10156)."""
+        """A read-only poll surfaces the completion to the gateway watcher too: the watcher gate
+        (is_completion_surfaced) turns True so no duplicate wake turn fires (#10156), while
+        is_completion_consumed stays False."""
         s = _make_session(sid="proc_gw", notify_on_complete=True, output="done")
         s.exited = True
         s.exit_code = 0
         registry._finished[s.id] = s
 
         registry.poll("proc_gw")
-        # The gateway watcher gate is untouched, so it still delivers.
+        # The gateway watcher gate follows the poll: surfaced, so no duplicate wake turn fires.
         assert not registry.is_completion_consumed("proc_gw")
+        assert registry.is_completion_surfaced("proc_gw")
 
 
     def test_short_id_poll_dedupes_cli_completion_without_consuming_gateway_turn(self, registry):
         """#94455: a short process ID should not duplicate the CLI completion turn.
 
-        Gateway/TUI watchers still deliver after read-only polls (#10156).
+        A read-only poll surfaces the completion (is_completion_surfaced), so the gateway/TUI
+        watcher does not wake a duplicate turn either (#10156).
         """
         s = _make_session(sid="proc_a1b2c3d4", notify_on_complete=True, output="done")
         s.exited = True
@@ -270,6 +272,7 @@ class TestCompletionConsumed:
         result = registry.poll("a1b2")
         assert result["status"] == "exited" and result["session_id"] == s.id
         assert not registry.is_completion_consumed(s.id)  # only CLI is deduped
+        assert registry.is_completion_surfaced(s.id)
         assert registry.drain_notifications() == []
 
 

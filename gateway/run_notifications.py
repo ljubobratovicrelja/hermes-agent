@@ -1927,8 +1927,8 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
             if session.exited and held_for_finite_turn(session_id):
                 continue  # the finite turn that started it takes the completion; recheck once it ends
             if session.exited:
-                # Agent-notify: inject a synthetic message unless the agent already consumed the result via
-                # wait/log (poll() is read-only and deliberately does NOT mark consumed).
+                # Agent-notify: inject a synthetic message unless the completion is already in the
+                # agent's context — wait/log/kill consumed it, or poll() observed the exit inline.
                 if agent_notify and not process_registry.is_completion_surfaced(session_id):
                     completion_evt = self._build_process_completion_event(watcher, session, session_id)
                     synth_text = format_process_notification(completion_evt)
@@ -1975,8 +1975,9 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
                         "Process watcher: completion for %s was refused %d times; falling back to the "
                         "notify_mode=%s notice", session_id, completion_attempts, notify_mode,
                     )
-                # Text-only notification; skip when already consumed via wait/log (the agent_notify branch
-                # FALLS THROUGH here, hence the re-check).
+                # Text-only notification; skip when the completion is already in the agent's context
+                # (consumed via wait/log, or observed via poll; the agent_notify branch FALLS THROUGH
+                # here, hence the re-check).
                 if process_registry.is_completion_surfaced(session_id):
                     logger.debug(
                         "Process watcher: completion for %s already consumed "

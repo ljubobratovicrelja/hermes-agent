@@ -1285,13 +1285,14 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
         return ProcessRegistry._config_seconds("oneshot_completion_wait_seconds", 600.0)
 
     def _drain_should_skip(self, session_id: str, *, skip_poll_observed: bool = True) -> bool:
-        """Skip a completion the CLI agent already has this turn — consumed via wait/log
-        or observed inline via poll(). Gateway/tui watchers check only
-        ``is_completion_consumed`` so a read-only poll never suppresses their turn.
+        """Skip a completion the agent already has this turn — consumed via wait/log
+        or observed inline via poll().
 
         Skips when the agent has either truly consumed the output (wait/log → ``_completion_consumed``) or
-        observed the exit inline via poll() (``_poll_observed``). In both cases the CLI agent already has
+        observed the exit inline via poll() (``_poll_observed``). In both cases the agent already has
         the result this turn, so injecting a [SYSTEM: ...] completion would be a duplicate (#8228).
+        Gateway watchers gate on ``is_completion_surfaced`` (both sets); the TUI/CLI completion
+        queue gates on ``is_completion_consumed`` alone and dedupes polls with its own drain path.
         """
         return session_id in self._completion_consumed or (skip_poll_observed and session_id in self._poll_observed)
 
