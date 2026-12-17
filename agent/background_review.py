@@ -1341,7 +1341,7 @@ def _run_review_fork(
         finish_background_review_run(agent, review_run)
         return
     if skip_skills:
-        prompt = getattr(agent, "_MEMORY_REVIEW_PROMPT", _MEMORY_REVIEW_PROMPT)
+        prompt = _read_prompt_override(agent, "_MEMORY_REVIEW_PROMPT", task_cfg) or _MEMORY_REVIEW_PROMPT
     _track_review_fork(agent, st.review_agent, register=True)
     from hermes_cli.plugins import set_thread_tool_whitelist, clear_thread_tool_whitelist
     review_whitelist, configured_extra_tools = _review_tool_whitelist(st.review_agent, task_cfg, review_memory)
@@ -1511,6 +1511,55 @@ _PROMPT_NAME_BY_SCOPE = {
 }
 
 
+# Config-exposed review prompts: auxiliary.background_review.prompts.{skill,combined,memory}.
+# Each value is inline text, or "@<path>" naming a file (env vars and ~ expanded) so a long prompt
+# stays out of config.yaml. Empty/unset/unreadable = the module constant, i.e. today's behaviour.
+_PROMPT_CONFIG_KEYS = {
+    "_SKILL_REVIEW_PROMPT": "skill",
+    "_COMBINED_REVIEW_PROMPT": "combined",
+    "_MEMORY_REVIEW_PROMPT": "memory",
+}
+
+
+def _load_prompt_value(raw: Any) -> Optional[str]:
+    """One ``prompts`` value -> prompt text, or None when it carries nothing usable."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    value = raw.strip()
+    if not value.startswith("@"):
+        return value
+    path = os.path.expanduser(os.path.expandvars(value[1:].strip()))
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read().strip()
+    except OSError:
+        logger.warning("Review prompt file %s is unreadable; using the built-in prompt", path, exc_info=True)
+        return None
+    if not text:
+        logger.warning("Review prompt file %s is empty; using the built-in prompt", path)
+        return None
+    return text
+
+
+def _read_prompt_override(agent: Any, name: str, task_cfg: Optional[dict[str, Any]] = None) -> Optional[str]:
+    """Prompt configured for the scope whose attribute is *name*, else the per-agent override, else
+    None (caller uses the module constant). Config wins: a config edit must not need a code change.
+    Every failure falls through instead of raising — a typo must never silence the review."""
+    key = _PROMPT_CONFIG_KEYS.get(name)
+    if key:
+        try:
+            prompts = _background_review_task_config(task_cfg).get("prompts")
+            raw = prompts.get(key) if isinstance(prompts, dict) else None
+        except Exception:
+            logger.warning("Malformed auxiliary.background_review.prompts; using the built-in prompt", exc_info=True)
+            raw = None
+        text = _load_prompt_value(raw)
+        if text:
+            return text
+    attr = getattr(agent, name, None)
+    return attr if isinstance(attr, str) and attr.strip() else None
+
+
 def spawn_background_review_thread(
     agent: Any, messages_snapshot: list[dict], review_memory: bool = False,
     review_skills: bool = False, focus: Optional[str] = None,
@@ -1527,7 +1576,7 @@ def spawn_background_review_thread(
         task_cfg = _background_review_task_config()
     # Per-agent overrides (agent._MEMORY_REVIEW_PROMPT etc.) keep working.
     name = _PROMPT_NAME_BY_SCOPE[(review_memory, review_skills)]
-    prompt = getattr(agent, name, globals()[name])
+    prompt = _read_prompt_override(agent, name, task_cfg) or globals()[name]
     if focus := (focus or "").strip():
         prompt = (
             f"{prompt}\n\nThe user explicitly requested this review with the following "
@@ -1547,6 +1596,7 @@ __all__ = [
     "_MEMORY_REVIEW_PROMPT",
     "_SKILL_REVIEW_PROMPT",
     "build_memory_write_metadata",
+    "_read_prompt_override",
     "load_background_review_settings",
     "spawn_background_review_thread",
     "summarize_background_review_actions",
