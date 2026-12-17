@@ -42,6 +42,7 @@ def test_duplicate_actions_collapse_and_still_get_one_stamp():
     agent._safe_print = seen.append
     _publish_review_summary(agent, ["Skill 'x' patched", "Skill 'x' patched"])
     assert seen[0].count("x' patched") == 1
+    assert re.search(r"\d{2}:\d{2}(?!\d)", seen[0]), seen[0]
 
 
 def test_empty_actions_are_not_stamped():

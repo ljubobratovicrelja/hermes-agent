@@ -440,7 +440,15 @@ Operators can disable it without zeroing nudge intervals:
 auxiliary:
   background_review:
     enabled: true              # false = skip automatic post-turn forks
+    prompts:                   # optional: replace the built-in review prompts (all sessions)
+      skill: ""                # skill-review prompt; empty = built-in
+      combined: ""             # combined memory+skill prompt; empty = built-in
+      memory: ""               # memory-only prompt; empty = built-in
 ```
+
+A prompt value is literal text, or `@<path>` to read a file (`~` and `$VAR` expand); an empty
+value keeps the built-in prompt. The same key also works in a task config passed to
+`spawn_background_review_thread`.
 
 With `enabled: false`, automatic post-turn forks do not spawn; manual
 `/refine` still works, with or without focus text.
