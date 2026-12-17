@@ -1404,6 +1404,11 @@ def _run_review_fork(
 
 def _publish_review_summary(agent: Any, actions: list[str]) -> None:
     summary = " · ".join(dict.fromkeys(actions))
+    # Stamp the clock into the text. The desktop keeps this row on screen for the rest of the
+    # session (it is a persistent transcript message, by design), so without a time a notice from
+    # hours ago reads exactly like a fresh one and gets blamed for a patch that never happened.
+    if summary:
+        summary = f"{summary} · {time.strftime('%H:%M')}"
     agent._safe_print(t("display.review.summary_cli", summary=summary))
     if agent.background_review_callback:
         with suppress(Exception):
