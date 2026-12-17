@@ -16,6 +16,7 @@ import threading
 import time
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from agent.i18n import t
@@ -1560,6 +1561,78 @@ def _read_prompt_override(agent: Any, name: str, task_cfg: Optional[dict[str, An
     return attr if isinstance(attr, str) and attr.strip() else None
 
 
+# How far back "this session's earlier reviews" reaches. A review is spawned minutes after the turn
+# that filled its counter, so a long lookback only ever matches the same session's own writes.
+_EARLIER_WRITES_LOOKBACK_HOURS = 12.0
+
+
+def _ledger_path_resolved() -> Optional[str]:
+    """The audit ledger for this profile, or None when the skill tooling cannot supply it."""
+    try:
+        from tools.skill_ledger import ledger_path
+        return str(ledger_path())
+    except Exception:
+        return None
+
+
+def _earlier_review_writes(
+    agent: Any, *, path: Optional[str] = None, hours: float = _EARLIER_WRITES_LOOKBACK_HOURS,
+) -> list[tuple[str, int]]:
+    """``(skill, writes)`` this session's earlier background reviews already wrote.
+
+    The fork is ``_persist_disabled`` and replays the parent's transcript, so it never sees its own
+    past tool calls and would re-patch the same skill on every pass. The ledger records each write
+    with ``evidence.session_id`` — read it back. Best-effort: any failure returns ``[]`` so a damaged
+    ledger can never delay or break a review.
+    """
+    session_id = getattr(agent, "session_id", None)
+    if not isinstance(session_id, str) or not session_id:
+        return []
+    ledger = path or _ledger_path_resolved()
+    if not ledger:
+        return []
+    cutoff = time.time() - hours * 3600.0
+    counts: dict[str, int] = {}
+    try:
+        with open(ledger, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if row.get("actor") != "curator":
+                    continue
+                evidence = row.get("evidence")
+                if not isinstance(evidence, dict) or evidence.get("session_id") != session_id:
+                    continue
+                try:
+                    if datetime.fromisoformat(str(row.get("ts", ""))).timestamp() < cutoff:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+                name = str(row.get("skill") or "?").rsplit("/", 1)[-1]
+                counts[name] = counts.get(name, 0) + 1
+    except OSError:
+        return []
+    return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+
+
+def _review_writes_prelude(agent: Any, *, path: Optional[str] = None) -> str:
+    """Prompt tail telling the reviewer what it already wrote this session ("" when nothing)."""
+    written = _earlier_review_writes(agent, path=path) if path else _earlier_review_writes(agent)
+    if not written:
+        return ""
+    listed = "\n".join(f"- {name} ({n} write{'s' if n > 1 else ''})" for name, n in written)
+    return (
+        "\n\nAn earlier review in THIS session already wrote to:\n" + listed +
+        "\nDo not touch those skills again. If the durable rule is already written there, answer "
+        "`Nothing to change.` — a second rule from the same session waits for a later session."
+    )
+
+
 def spawn_background_review_thread(
     agent: Any, messages_snapshot: list[dict], review_memory: bool = False,
     review_skills: bool = False, focus: Optional[str] = None,
@@ -1577,6 +1650,8 @@ def spawn_background_review_thread(
     # Per-agent overrides (agent._MEMORY_REVIEW_PROMPT etc.) keep working.
     name = _PROMPT_NAME_BY_SCOPE[(review_memory, review_skills)]
     prompt = _read_prompt_override(agent, name, task_cfg) or globals()[name]
+    if review_skills:
+        prompt += _review_writes_prelude(agent)
     if focus := (focus or "").strip():
         prompt = (
             f"{prompt}\n\nThe user explicitly requested this review with the following "
@@ -1596,7 +1671,9 @@ __all__ = [
     "_MEMORY_REVIEW_PROMPT",
     "_SKILL_REVIEW_PROMPT",
     "build_memory_write_metadata",
+    "_earlier_review_writes",
     "_read_prompt_override",
+    "_review_writes_prelude",
     "load_background_review_settings",
     "spawn_background_review_thread",
     "summarize_background_review_actions",
