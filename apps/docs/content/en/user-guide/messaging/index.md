@@ -398,6 +398,7 @@ platforms:
         model: anthropic/claude-sonnet-4.6
         provider: anthropic
         system_prompt: "You are the #dev channel code-review specialist."
+        cwd: ~/dev/acme-analytics  # project root this chat's turns run in
       "987654321098765432":
         model: openai/gpt-5-mini
 ```
@@ -409,6 +410,11 @@ Details:
 - Resolution priority for the model is: session `/model` override → `channel_overrides` → global config. A user running `/model` in a chat still wins over the channel default.
 - The `system_prompt` override replaces the global gateway prompt for that channel (it is ephemeral — injected per turn, not stored in history).
 - `idle_compact_after_seconds` sets [`compression.idle_compact_after_seconds`](../configuration.mdx#context-compression) for that channel only: a positive value compacts this channel's idle chats after that many seconds (in the background, before the next message), `0` turns idle compaction off there even when the global value is on. Unset keeps the global value. It is a channel policy, so it also applies after `/new`; like the other `channel_overrides` fields, an edit takes effect after a gateway restart.
+- `cwd` pins the chat's working directory (`~` expansion supported): project skills, `AGENTS.md` and project-root
+  discovery resolve there, and a fresh chat's terminal commands start there. A `cd` made in the chat still wins for
+  that conversation's life, and `/new` re-seeds from the channel config. Once a chat has seeded, editing the
+  configured path applies to that chat only on the next `/new` — start a fresh conversation to pick up a changed
+  value. A path that doesn't exist logs a warning and the chat falls back to the platform `terminal.cwd`.
 
 ## Per-Platform and Per-Room Intentional Silence
 
