@@ -1432,7 +1432,7 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
         unique_tags = (["[[audio_as_voice]]"] if has_voice_directive else []) + list(dict.fromkeys(media_tags))
         return final_response + "\n" + "\n".join(unique_tags)
 
-    def _bind_channel_override_cwd(self):
+    def _bind_channel_override_cwd(self, policy=None):
         """Apply this chat's ``channel_overrides.cwd`` (messaging sessions) for the run.
 
         Called right after ``restore_turn_cwd`` so an in-chat ``cd`` (or a restored routing-entry
@@ -1469,8 +1469,12 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
                 raw, source.platform.value, source.chat_id,
             )
             return None
+        from gateway.session_terminal_cwd import _local_backend
         from tools.terminal_tool import get_session_cwd, record_session_cwd
-        if get_session_cwd(ctx.session_key) is None:
+        # Seed the terminal tool's record only on a local backend; under a container/ssh
+        # backend a host path would leak into the container terminal (set_session_cwd still
+        # binds the logical cwd for discovery on every backend).
+        if _local_backend(policy) and get_session_cwd(ctx.session_key) is None:
             record_session_cwd(ctx.session_key, str(expanded))
         from agent.runtime_cwd import set_session_cwd
         return set_session_cwd(str(expanded))
@@ -1503,7 +1507,7 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
                 bind_turn_workspace(policy, self._ctx.session_id)
                 from gateway.session_terminal_cwd import persist_turn_cwd, restore_turn_cwd
                 cwd_owner = restore_turn_cwd(self._runner, self._ctx.session_key, policy)
-                channel_cwd_token = self._bind_channel_override_cwd()
+                channel_cwd_token = self._bind_channel_override_cwd(policy)
                 try:
                     result = self._run_sync_scoped()
                 finally:
