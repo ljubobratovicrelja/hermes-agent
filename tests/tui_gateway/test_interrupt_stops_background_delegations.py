@@ -45,3 +45,15 @@ def test_stop_interrupts_the_sessions_background_delegations(sid, monkeypatch):
     assert calls, "session.interrupt did not call interrupt_for_session"
     assert calls[0].get("reason") == "user_stop"
     assert calls[0].get("origin_ui_session_id") == sid
+
+
+def test_orphan_reap_does_not_interrupt_background_delegations(sid, monkeypatch):
+    """A dropped Desktop connection (WS-orphan reap) cancels nothing: delegations keep running."""
+    calls = []
+    import agent.subagents.background as bg
+
+    monkeypatch.setattr(bg, "interrupt_for_session", lambda **kw: calls.append(kw) or 0)
+    _record(sid)
+    server._interrupt_session_turn(sid, server._sessions[sid], orphan=True)
+
+    assert not calls

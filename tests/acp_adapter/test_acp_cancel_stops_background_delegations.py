@@ -30,11 +30,11 @@ def test_cancel_interrupts_session_background_delegations(monkeypatch):
         is_running=False,
         current_prompt_text="",
         interrupted_prompt_text=None,
-        agent=SimpleNamespace(session_id="sess-acp-1"),
+        agent=SimpleNamespace(session_id="agent-sess-acp-1"),
     )
     obj.session_manager = SimpleNamespace(get_session=lambda sid: state)
 
     asyncio.run(HermesACPAgent.cancel(obj, "sess-acp-1"))
 
     assert calls, "cancel() did not call interrupt_for_session"
-    assert calls[0].get("parent_session_id") == "sess-acp-1"
+    assert calls[0].get("parent_session_id") == "agent-sess-acp-1"

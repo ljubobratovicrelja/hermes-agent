@@ -99,7 +99,8 @@ def _(rid, params: dict) -> dict:
             with session["history_lock"]:
                 inflight_at_interrupt = session.get("inflight_turn")
             try:
-                _interrupt_session_turn(sid, session, request_id=f"interrupt-{rid}")
+                _interrupt_session_turn(sid, session, request_id=f"interrupt-{rid}",
+                                        interrupt_delegations=True)
             except Exception as exc:  # health: allow BLE001 -- the bridge raises transport-specific errors unknown here; logged, and Stop recovers the session instead of failing
                 logger.warning("session.interrupt: compute-host interrupt failed for %s: %s", sid, exc)
                 _recover_unreachable_compute_host_turn(sid, session, inflight_at_interrupt)
@@ -107,7 +108,7 @@ def _(rid, params: dict) -> dict:
         # No agent wait: a turn parked on the deferred build already honors _turn_cancel_requested. Waiting here
         # failed Stop with 5032 once the build failed or outlived 30s (and started a build for a lazy session), so
         # the Desktop, which interrupts before session.close, could not delete such a session (#133262).
-        _interrupt_session_turn(sid, session)
+        _interrupt_session_turn(sid, session, interrupt_delegations=True)
         # Retire the crash-recovery marker NOW: until the run thread's finally, a backend exit looks like a crash
         # and session.resume auto-continues the turn the user just stopped (the extra key covers compression
         # rotating session_key mid-turn).
