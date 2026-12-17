@@ -785,6 +785,11 @@ def _record_success(action, name, result, *, file_path, absorbed_into, task_id,
     """Best-effort post-mutation side effects (never break the tool): ledger, prompt-cache
     clear, curator telemetry (which fires ``on_skill_lifecycle`` for plugins)."""
     with suppress(Exception):
+        # The review pass gets one write per skill; record the success so the guard can refuse a
+        # second one (a no-op outside a review pass).
+        from tools.skill_manager_guards import note_review_skill_write
+        note_review_skill_write(name, action)
+    with suppress(Exception):
         from tools import skill_ledger as _ledger
         _post = _find_skill(name)
         # delete: consolidation vs prune, and whether the recoverable archive handled it

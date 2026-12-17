@@ -75,6 +75,62 @@ def _reset_background_review_read_marks() -> None:
     _background_review_read_paths.set(_BackgroundReviewReadMarks())
 
 
+# Skills this review pass has already WRITTEN (name -> first action). The fork is one small model
+# call told to "act"; left alone it issues several patch ops on the same skill in a single pass (two
+# ledger rows, one target). The read guard stops blind edits, not repeats — this stops the repeats.
+# Skills already written in this review pass, as ``{normalized_name: first_action}``. ``None`` = no
+# pass is active (a foreground turn), where the guard is inert.
+_review_written_skills: _ctxvars.ContextVar[Optional[Dict[str, str]]] = (
+    _ctxvars.ContextVar("background_review_written_skills", default=None))
+
+
+def _skill_guard_key(name: Optional[str]) -> str:
+    """``devops/<name>``, ``<name>`` and ``<name>/`` all key the same skill."""
+    return (Path(str(name or "")).name or "").strip().lower()
+
+
+def _reset_review_write_marks() -> None:
+    """Start the one-write-per-skill scope for this review pass, and drop the read marks.
+
+    Called ONLY by the background-review fork. The curator consolidation pass keeps the shared
+    read-only reset (``_reset_background_review_read_marks``): it legitimately writes many skills
+    in one run and must not be capped by this guard.
+    """
+    _background_review_read_paths.set(_BackgroundReviewReadMarks())
+    _review_written_skills.set({})
+
+
+def note_review_skill_write(name: Optional[str], action: str) -> None:
+    """Record a SUCCESSFUL mutation of *name* in the active review pass. No-op outside one."""
+    marks = _review_written_skills.get()
+    key = _skill_guard_key(name)
+    if marks is None or not key:
+        return
+    marks.setdefault(key, action)
+
+
+def _review_single_write_guard(name: Optional[str], action: str) -> Optional[dict[str, Any]]:
+    """Refuse a second write to the same skill inside one review pass.
+
+    One write per skill per pass is the discipline the skills review prompt asks for and cannot
+    enforce: a pass that wants a second edit reports it in the summary, and the next session applies
+    it. Exemptions: ``create`` never refuses (a name collision is the create guard's problem), and a
+    ``write_file`` immediately after that same skill's ``create`` is scaffolding, not a second edit.
+    """
+    marks = _review_written_skills.get()
+    key = _skill_guard_key(name)
+    if marks is None or not key or action == "create":
+        return None
+    prior = marks.get(key)
+    if prior is None or (prior == "create" and action == "write_file"):
+        return None
+    return _refusal(
+        f"Refusing {action} for skill '{name}': this review pass already wrote to it ({prior}). "
+        f"One write per skill per review pass — report the remaining change in your summary and let "
+        f"a later session apply it.",
+        _single_write_per_pass=True)
+
+
 def _resolved_roots(skill_path: Path):
     """``(resolved skill_path, [(root, resolved_root), ...])`` over every resolvable skills root."""
     from agent.skill_utils import get_all_skills_dirs
@@ -258,6 +314,8 @@ def _background_review_preflight(action: str, name: str) -> Optional[dict[str, A
     batch path: the content lock (every mutating action) and the ownership delete guard."""
     if (locked := _locked_guard(name, action)) is not None:
         return locked
+    if (repeat := _review_single_write_guard(name, action)) is not None:
+        return repeat
     if action != "delete":
         return None
     from tools import skill_manager_tool as _smt
